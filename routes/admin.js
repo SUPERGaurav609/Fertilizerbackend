@@ -17,7 +17,7 @@ router.get('/dashboard', async (req, res) => {
     const [users, categories, products, dealers, orders, attendance] = await Promise.all([
       User.find().select('-password').sort({ createdAt: -1 }),
       ProductCategory.find().sort({ name: 1 }),
-      Product.find().populate('category', 'name').sort({ name: 1 }),
+      Product.find().populate('category', 'name').sort({ sku: 1 }),
       Dealer.find().sort({ firmName: 1 }),
       Order.find().populate(ORDER_POPULATE).sort({ createdAt: -1 }),
       Attendance.find().populate('user', 'name role region').sort({ date: -1 }).limit(50),

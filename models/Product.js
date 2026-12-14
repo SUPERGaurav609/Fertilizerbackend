@@ -1,8 +1,9 @@
 import mongoose from 'mongoose';
 
-// Phase 1: Basic product/material visibility only (full inventory module scoped for later)
+// Phase 1: Basic product/material visibility + Distributor Price List 2026-27 fields
 const productSchema = new mongoose.Schema(
   {
+    srNo: { type: String, default: '' },
     name: { type: String, required: true, trim: true },
     sku: { type: String, required: true, unique: true, trim: true },
     category: {
@@ -10,8 +11,12 @@ const productSchema = new mongoose.Schema(
       ref: 'ProductCategory',
       required: true,
     },
-    unit: { type: String, default: '50 Kg Bag' },
-    unitPrice: { type: Number, required: true, min: 0 },
+    packType: { type: String, default: 'Bag' }, // Case/Bag/Drum/Pouch
+    outerBag: { type: String, default: '' }, // e.g., 1Kgx25
+    unit: { type: String, default: '1Kgx25' },
+    unitPrice: { type: Number, required: true, min: 0 }, // Without GST rate
+    includeGst: { type: String, default: '' }, // Include GST (e.g. "55" or "300 (12)")
+    mrp: { type: String, default: '' }, // MRP/Unit (e.g. "199" or "105/Drop")
     gstPercent: { type: Number, default: 5 },
     availabilityStatus: {
       type: String,
