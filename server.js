@@ -9,6 +9,7 @@ import agmRoutes from './routes/agm.js';
 import accountantRoutes from './routes/accountant.js';
 import factoryRoutes from './routes/factory.js';
 import adminRoutes from './routes/admin.js';
+import leaveRoutes from './routes/leave.js';
 
 dotenv.config();
 
@@ -27,6 +28,7 @@ app.use('/api/agm', agmRoutes);
 app.use('/api/accountant', accountantRoutes);
 app.use('/api/factory', factoryRoutes);
 app.use('/api/admin', adminRoutes);
+app.use('/api/leaves', leaveRoutes);
 
 const PORT = process.env.PORT || 5001;
 
