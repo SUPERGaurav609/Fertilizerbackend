@@ -2,6 +2,7 @@ import express from 'express';
 import { protect, authorize, authorizeOrderEditor } from '../middleware/auth.js';
 import Order from '../models/Order.js';
 import Product from '../models/Product.js';
+import CollectionPlan from '../models/CollectionPlan.js';
 import { buildOrderItemsAndTotals, ORDER_POPULATE } from '../utils/orderHelpers.js';
 
 const router = express.Router();
@@ -105,6 +106,48 @@ router.post('/orders/:id/reject', async (req, res) => {
 
     const populated = await Order.findById(order._id).populate(ORDER_POPULATE);
     res.json({ message: 'Order rejected', order: populated });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+});
+
+// Collection Plans: RM views & verifies with actual collected amount
+router.get('/collection-plans', async (req, res) => {
+  try {
+    const plans = await CollectionPlan.find()
+      .populate('salesPerson', 'name email region employeeCode')
+      .populate('dealer', 'firmName name region pendingDues')
+      .populate('verifiedBy', 'name role')
+      .sort({ planDate: -1, createdAt: -1 });
+    res.json({ plans });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+});
+
+router.post('/collection-plans/:id/verify', async (req, res) => {
+  try {
+    const { actualCollectedAmount, status, rmRemarks } = req.body;
+    const plan = await CollectionPlan.findById(req.params.id);
+    if (!plan) return res.status(404).json({ message: 'Collection plan not found' });
+
+    const collected = Number(actualCollectedAmount);
+    if (isNaN(collected) || collected < 0) {
+      return res.status(400).json({ message: 'Valid actual collected amount is required' });
+    }
+
+    plan.actualCollectedAmount = collected;
+    plan.status = status || (collected >= plan.plannedAmount ? 'Verified' : collected > 0 ? 'Partial Collected' : 'Not Collected');
+    plan.verifiedBy = req.user._id;
+    plan.verifiedAt = new Date();
+    plan.rmRemarks = rmRemarks || '';
+    await plan.save();
+
+    const populated = await CollectionPlan.findById(plan._id)
+      .populate('salesPerson', 'name email region employeeCode')
+      .populate('dealer', 'firmName name region pendingDues')
+      .populate('verifiedBy', 'name role');
+    res.json({ message: 'Collection plan verified & updated', plan: populated });
   } catch (error) {
     res.status(500).json({ message: error.message });
   }

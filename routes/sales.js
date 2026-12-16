@@ -4,6 +4,7 @@ import Attendance from '../models/Attendance.js';
 import Order from '../models/Order.js';
 import Dealer from '../models/Dealer.js';
 import Product from '../models/Product.js';
+import CollectionPlan from '../models/CollectionPlan.js';
 import { buildOrderItemsAndTotals, ORDER_POPULATE } from '../utils/orderHelpers.js';
 
 const router = express.Router();
@@ -178,6 +179,42 @@ router.get('/orders', async (req, res) => {
     res.json({ orders });
   } catch (error) {
     res.status(500).json({ message: error.message });
+  }
+});
+
+// Collection Plan: list & create daily collection plan
+router.get('/collection-plans', async (req, res) => {
+  try {
+    const plans = await CollectionPlan.find({ salesPerson: req.user._id })
+      .populate('dealer', 'firmName name region pendingDues')
+      .populate('verifiedBy', 'name role')
+      .sort({ planDate: -1, createdAt: -1 });
+    res.json({ plans });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+});
+
+router.post('/collection-plans', async (req, res) => {
+  try {
+    const { planDate, dealerId, plannedAmount, expectedMode, salesRemarks } = req.body;
+    if (!dealerId || !plannedAmount || Number(plannedAmount) <= 0) {
+      return res.status(400).json({ message: 'Dealer and valid planned collection amount are required' });
+    }
+    const plan = await CollectionPlan.create({
+      planDate: planDate || new Date().toISOString().split('T')[0],
+      salesPerson: req.user._id,
+      dealer: dealerId,
+      plannedAmount: Number(plannedAmount),
+      expectedMode: expectedMode || 'NEFT/RTGS',
+      salesRemarks: salesRemarks || '',
+    });
+    const populated = await CollectionPlan.findById(plan._id)
+      .populate('dealer', 'firmName name region pendingDues')
+      .populate('verifiedBy', 'name role');
+    res.status(201).json({ message: 'Daily collection plan submitted to RM', plan: populated });
+  } catch (error) {
+    res.status(400).json({ message: error.message });
   }
 });
 
