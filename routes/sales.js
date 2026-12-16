@@ -50,22 +50,66 @@ router.get('/attendance', async (req, res) => {
 router.post('/attendance', async (req, res) => {
   try {
     const today = new Date().toISOString().split('T')[0];
-    const { location, notes, status } = req.body;
+    const {
+      location,
+      lat,
+      lng,
+      meterReading,
+      meterPhoto,
+      notes,
+      status,
+    } = req.body;
+
     let record = await Attendance.findOne({ user: req.user._id, date: today });
+
+    // Punch-Out flow
     if (record) {
+      const endReading = meterReading !== undefined && meterReading !== '' ? Number(meterReading) : undefined;
+      if (endReading !== undefined && record.startMeterReading !== undefined && endReading < record.startMeterReading) {
+        return res.status(400).json({
+          message: `End meter reading (${endReading} km) cannot be less than Start meter reading (${record.startMeterReading} km).`,
+        });
+      }
+
       record.checkOutTime = new Date();
+      if (location) record.checkOutLocation = location;
+      if (lat !== undefined) record.checkOutLat = Number(lat);
+      if (lng !== undefined) record.checkOutLng = Number(lng);
+      if (endReading !== undefined) {
+        record.endMeterReading = endReading;
+        if (record.startMeterReading !== undefined) {
+          record.distanceKm = Math.max(0, Math.round((endReading - record.startMeterReading) * 10) / 10);
+        }
+      }
+      if (meterPhoto) record.endMeterPhoto = meterPhoto;
       if (notes) record.notes = notes;
       await record.save();
-      return res.json({ message: 'Check-out marked for today', record });
+      return res.json({
+        message: `Punch-Out marked! Distance travelled: ${record.distanceKm || 0} km`,
+        record,
+      });
     }
+
+    // Punch-In flow
+    if (meterReading === undefined || meterReading === '') {
+      return res.status(400).json({ message: 'Start meter reading is required for Punch-In' });
+    }
+    if (!meterPhoto) {
+      return res.status(400).json({ message: 'Meter photo (camera or upload) is required for Punch-In' });
+    }
+
     record = await Attendance.create({
       user: req.user._id,
       date: today,
       location: location || req.user.region || 'Field Visit',
+      checkInLat: lat !== undefined ? Number(lat) : undefined,
+      checkInLng: lng !== undefined ? Number(lng) : undefined,
+      startMeterReading: Number(meterReading),
+      startMeterPhoto: meterPhoto,
       notes: notes || '',
       status: status || 'Present',
     });
-    res.status(201).json({ message: 'Attendance marked successfully', record });
+    res.status(201).json({ message: 'Punch-In marked with meter reading & GPS location', record });
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
