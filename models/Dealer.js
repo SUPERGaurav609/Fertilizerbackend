@@ -8,6 +8,7 @@ const dealerSchema = new mongoose.Schema(
     gstNumber: { type: String, default: '' },
     address: { type: String, default: '' },
     region: { type: String, default: 'Central Zone' },
+    assignedSalesPerson: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
     pendingDues: { type: Number, default: 0, min: 0 },
     creditLimit: { type: Number, default: 200000 },
     lastPaymentDate: { type: Date },

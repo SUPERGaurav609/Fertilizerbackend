@@ -15,10 +15,10 @@ router.use(protect, authorize('admin'));
 router.get('/dashboard', async (req, res) => {
   try {
     const [users, categories, products, dealers, orders, attendance] = await Promise.all([
-      User.find().select('-password').sort({ createdAt: -1 }),
+      User.find().select('-password').populate('reportingTo', 'name role').sort({ createdAt: -1 }),
       ProductCategory.find().sort({ name: 1 }),
       Product.find().populate('category', 'name').sort({ sku: 1 }),
-      Dealer.find().sort({ firmName: 1 }),
+      Dealer.find().populate('assignedSalesPerson', 'name email region').sort({ firmName: 1 }),
       Order.find().populate(ORDER_POPULATE).sort({ createdAt: -1 }),
       Attendance.find().populate('user', 'name role region').sort({ date: -1 }).limit(50),
     ]);
@@ -45,7 +45,7 @@ router.get('/dashboard', async (req, res) => {
 // Manage Users (Sales Executive, RM, AGM, Account Team, Factory, Admin)
 router.post('/users', async (req, res) => {
   try {
-    const { name, email, phone, password, role, region, employeeCode } = req.body;
+    const { name, email, phone, password, role, region, employeeCode, reportingTo } = req.body;
     const exists = await User.findOne({ email: email.toLowerCase().trim() });
     if (exists) return res.status(400).json({ message: 'Email already registered' });
 
@@ -53,13 +53,13 @@ router.post('/users', async (req, res) => {
       name,
       email,
       phone,
-      password: password || 'Pass@123',
+      password: password || 'AgriFlow@2026',
       role,
       region: region || 'Central Zone',
       employeeCode: employeeCode || `EMP-${Math.floor(100 + Math.random() * 900)}`,
+      reportingTo: reportingTo || null,
     });
-    const safeUser = user.toObject();
-    delete safeUser.password;
+    const safeUser = await User.findById(user._id).select('-password').populate('reportingTo', 'name role');
     res.status(201).json({ message: 'User created successfully', user: safeUser });
   } catch (error) {
     res.status(400).json({ message: error.message });
@@ -68,7 +68,7 @@ router.post('/users', async (req, res) => {
 
 router.put('/users/:id', async (req, res) => {
   try {
-    const { name, phone, role, region, employeeCode, isActive } = req.body;
+    const { name, phone, role, region, employeeCode, isActive, reportingTo } = req.body;
     const user = await User.findById(req.params.id);
     if (!user) return res.status(404).json({ message: 'User not found' });
 
@@ -77,11 +77,11 @@ router.put('/users/:id', async (req, res) => {
     if (role !== undefined) user.role = role;
     if (region !== undefined) user.region = region;
     if (employeeCode !== undefined) user.employeeCode = employeeCode;
+    if (reportingTo !== undefined) user.reportingTo = reportingTo || null;
     if (isActive !== undefined) user.isActive = isActive;
 
     await user.save();
-    const safeUser = user.toObject();
-    delete safeUser.password;
+    const safeUser = await User.findById(user._id).select('-password').populate('reportingTo', 'name role');
     res.json({ message: 'User updated', user: safeUser });
   } catch (error) {
     res.status(400).json({ message: error.message });
@@ -134,8 +134,11 @@ router.put('/products/:id', async (req, res) => {
 // Manage Dealers & Amounts/Dues
 router.post('/dealers', async (req, res) => {
   try {
-    const dealer = await Dealer.create(req.body);
-    res.status(201).json({ message: 'Dealer added', dealer });
+    const payload = { ...req.body };
+    if (!payload.assignedSalesPerson) payload.assignedSalesPerson = null;
+    const dealer = await Dealer.create(payload);
+    const populated = await Dealer.findById(dealer._id).populate('assignedSalesPerson', 'name email region');
+    res.status(201).json({ message: 'Dealer added', dealer: populated });
   } catch (error) {
     res.status(400).json({ message: error.message });
   }
@@ -146,7 +149,7 @@ router.put('/dealers/:id', async (req, res) => {
     const dealer = await Dealer.findByIdAndUpdate(req.params.id, req.body, {
       new: true,
       runValidators: true,
-    });
+    }).populate('assignedSalesPerson', 'name email region');
     if (!dealer) return res.status(404).json({ message: 'Dealer not found' });
     res.json({ message: 'Dealer updated', dealer });
   } catch (error) {

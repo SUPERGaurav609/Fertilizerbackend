@@ -17,7 +17,7 @@ router.get('/dashboard', async (req, res) => {
     const [orders, todayAttendance, dealers, products] = await Promise.all([
       Order.find({ salesPerson: req.user._id }).populate(ORDER_POPULATE).sort({ createdAt: -1 }),
       Attendance.findOne({ user: req.user._id, date: today }),
-      Dealer.find().sort({ firmName: 1 }),
+      Dealer.find({ assignedSalesPerson: req.user._id }).sort({ firmName: 1 }),
       Product.find({ isActive: true }).populate('category', 'name').sort({ sku: 1 }),
     ]);
 
@@ -130,6 +130,7 @@ router.post('/dealers', async (req, res) => {
       gstNumber: gstNumber || '',
       address: address || '',
       region: region || req.user.region || 'Central Zone',
+      assignedSalesPerson: req.user._id,
       pendingDues: 0,
     });
     res.status(201).json({ message: 'Party / Dealer added successfully', dealer });

@@ -3,6 +3,7 @@ import { protect, authorize, authorizeOrderEditor } from '../middleware/auth.js'
 import Order from '../models/Order.js';
 import Product from '../models/Product.js';
 import CollectionPlan from '../models/CollectionPlan.js';
+import User from '../models/User.js';
 import { buildOrderItemsAndTotals, ORDER_POPULATE } from '../utils/orderHelpers.js';
 
 const router = express.Router();
@@ -10,8 +11,12 @@ router.use(protect, authorize('rm'));
 
 router.get('/dashboard', async (req, res) => {
   try {
+    // RM sees only orders from Sales Persons under this RM
+    const mySalesUsers = await User.find({ role: 'sales', reportingTo: req.user._id }).select('_id');
+    const mySalesIds = mySalesUsers.map((u) => u._id);
+
     const [orders, products] = await Promise.all([
-      Order.find().populate(ORDER_POPULATE).sort({ createdAt: -1 }),
+      Order.find({ salesPerson: { $in: mySalesIds } }).populate(ORDER_POPULATE).sort({ createdAt: -1 }),
       Product.find({ isActive: true }).populate('category', 'name').sort({ name: 1 }),
     ]);
 
@@ -111,10 +116,13 @@ router.post('/orders/:id/reject', async (req, res) => {
   }
 });
 
-// Collection Plans: RM views & verifies with actual collected amount
+// Collection Plans: RM views & verifies with actual collected amount (scoped to Sales Persons under this RM)
 router.get('/collection-plans', async (req, res) => {
   try {
-    const plans = await CollectionPlan.find()
+    const mySalesUsers = await User.find({ role: 'sales', reportingTo: req.user._id }).select('_id');
+    const mySalesIds = mySalesUsers.map((u) => u._id);
+
+    const plans = await CollectionPlan.find({ salesPerson: { $in: mySalesIds } })
       .populate('salesPerson', 'name email region employeeCode')
       .populate('dealer', 'firmName name region pendingDues')
       .populate('verifiedBy', 'name role')

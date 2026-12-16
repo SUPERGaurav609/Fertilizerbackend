@@ -2,6 +2,7 @@ import express from 'express';
 import { protect, authorize, authorizeOrderEditor } from '../middleware/auth.js';
 import Order from '../models/Order.js';
 import Product from '../models/Product.js';
+import User from '../models/User.js';
 import { buildOrderItemsAndTotals, ORDER_POPULATE } from '../utils/orderHelpers.js';
 
 const router = express.Router();
@@ -9,8 +10,16 @@ router.use(protect, authorize('agm'));
 
 router.get('/dashboard', async (req, res) => {
   try {
+    // AGM sees only orders from Sales Persons under RMs who report to this AGM
+    const myRms = await User.find({ role: 'rm', reportingTo: req.user._id }).select('_id');
+    const myRmIds = myRms.map((r) => r._id);
+    const mySales = await User.find({ role: 'sales', reportingTo: { $in: myRmIds } }).select('_id');
+    const mySalesIds = mySales.map((s) => s._id);
+
     const [orders, products] = await Promise.all([
-      Order.find({ status: { $ne: 'pending_rm' } }).populate(ORDER_POPULATE).sort({ createdAt: -1 }),
+      Order.find({ status: { $ne: 'pending_rm' }, salesPerson: { $in: mySalesIds } })
+        .populate(ORDER_POPULATE)
+        .sort({ createdAt: -1 }),
       Product.find({ isActive: true }).populate('category', 'name').sort({ name: 1 }),
     ]);
 
