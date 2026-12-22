@@ -4,6 +4,7 @@ import Order from '../models/Order.js';
 import Product from '../models/Product.js';
 import CollectionPlan from '../models/CollectionPlan.js';
 import User from '../models/User.js';
+import Dealer from '../models/Dealer.js';
 import { buildOrderItemsAndTotals, ORDER_POPULATE } from '../utils/orderHelpers.js';
 
 const router = express.Router();
@@ -11,13 +12,14 @@ router.use(protect, authorize('rm'));
 
 router.get('/dashboard', async (req, res) => {
   try {
-    // RM sees only orders from Sales Persons under this RM
+    // RM sees orders from Sales Persons under this RM + their own direct-distributor orders
     const mySalesUsers = await User.find({ role: 'sales', reportingTo: req.user._id }).select('_id');
-    const mySalesIds = mySalesUsers.map((u) => u._id);
+    const mySalesIds = [...mySalesUsers.map((u) => u._id), req.user._id];
 
-    const [orders, products] = await Promise.all([
+    const [orders, products, myDealers] = await Promise.all([
       Order.find({ salesPerson: { $in: mySalesIds } }).populate(ORDER_POPULATE).sort({ createdAt: -1 }),
-      Product.find({ isActive: true }).populate('category', 'name').sort({ name: 1 }),
+      Product.find({ isActive: true }).populate('category', 'name').sort({ sku: 1 }),
+      Dealer.find({ assignedSalesPerson: req.user._id }).sort({ firmName: 1 }),
     ]);
 
     const stats = {
@@ -27,9 +29,44 @@ router.get('/dashboard', async (req, res) => {
       totalOrders: orders.length,
     };
 
-    res.json({ stats, orders, products });
+    res.json({ stats, orders, products, dealers: myDealers });
   } catch (error) {
     res.status(500).json({ message: error.message });
+  }
+});
+
+// RM can also place orders for their own assigned distributors (goes straight to AGM)
+router.post('/orders', async (req, res) => {
+  try {
+    const { dealerId, items: rawItems, notes, deliveryAddress } = req.body;
+    const dealer = await Dealer.findById(dealerId);
+    if (!dealer) return res.status(404).json({ message: 'Dealer/Party not found' });
+
+    const { items, subtotal, gstAmount, totalAmount } = await buildOrderItemsAndTotals(rawItems);
+    const count = await Order.countDocuments();
+    const orderNumber = `ORD-${new Date().getFullYear()}-${String(count + 1001).padStart(4, '0')}`;
+
+    const order = await Order.create({
+      orderNumber,
+      dealer: dealer._id,
+      salesPerson: req.user._id,
+      region: dealer.region || req.user.region,
+      items,
+      subtotal,
+      gstAmount,
+      totalAmount,
+      notes: notes || '',
+      deliveryAddress: deliveryAddress || dealer.address || '',
+      status: 'forwarded_agm',
+      rmReviewedBy: req.user._id,
+      rmReviewedAt: new Date(),
+      rmRemarks: `Submitted by RM (${req.user.name})`,
+    });
+
+    const populated = await Order.findById(order._id).populate(ORDER_POPULATE);
+    res.status(201).json({ message: 'Order submitted to AGM', order: populated });
+  } catch (error) {
+    res.status(400).json({ message: error.message });
   }
 });
 

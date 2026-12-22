@@ -13,6 +13,7 @@ const userSchema = new mongoose.Schema(
       required: true,
     },
     region: { type: String, default: 'Central Zone' },
+    designation: { type: String, default: '' },
     employeeCode: { type: String, trim: true },
     reportingTo: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
     isActive: { type: Boolean, default: true },

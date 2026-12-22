@@ -10,17 +10,20 @@ router.use(protect, authorize('agm'));
 
 router.get('/dashboard', async (req, res) => {
   try {
-    // AGM sees only orders from Sales Persons under RMs who report to this AGM
-    const myRms = await User.find({ role: 'rm', reportingTo: req.user._id }).select('_id');
-    const myRmIds = myRms.map((r) => r._id);
-    const mySales = await User.find({ role: 'sales', reportingTo: { $in: myRmIds } }).select('_id');
-    const mySalesIds = mySales.map((s) => s._id);
+    // AGM sees: (1) Orders from Sales Persons under RMs reporting to this AGM,
+    // (2) Orders placed by RMs themselves, and (3) Direct-report Sales Persons (Ayodhya & Bundelkhand)
+    const directReports = await User.find({ reportingTo: req.user._id }).select('_id role');
+    const myRmIds = directReports.filter((u) => u.role === 'rm').map((r) => r._id);
+    const directIds = directReports.map((u) => u._id);
+
+    const teamUnderRms = await User.find({ role: 'sales', reportingTo: { $in: myRmIds } }).select('_id');
+    const allVisibleUserIds = [...directIds, ...teamUnderRms.map((s) => s._id)];
 
     const [orders, products] = await Promise.all([
-      Order.find({ status: { $ne: 'pending_rm' }, salesPerson: { $in: mySalesIds } })
+      Order.find({ status: { $ne: 'pending_rm' }, salesPerson: { $in: allVisibleUserIds } })
         .populate(ORDER_POPULATE)
         .sort({ createdAt: -1 }),
-      Product.find({ isActive: true }).populate('category', 'name').sort({ name: 1 }),
+      Product.find({ isActive: true }).populate('category', 'name').sort({ sku: 1 }),
     ]);
 
     const stats = {

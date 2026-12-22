@@ -5,6 +5,7 @@ import Order from '../models/Order.js';
 import Dealer from '../models/Dealer.js';
 import Product from '../models/Product.js';
 import CollectionPlan from '../models/CollectionPlan.js';
+import User from '../models/User.js';
 import { buildOrderItemsAndTotals, ORDER_POPULATE } from '../utils/orderHelpers.js';
 
 const router = express.Router();
@@ -150,6 +151,17 @@ router.post('/orders', async (req, res) => {
     const count = await Order.countDocuments();
     const orderNumber = `ORD-${new Date().getFullYear()}-${String(count + 1001).padStart(4, '0')}`;
 
+    // If Sales Person reports directly to AGM (e.g. Ayodhya / Bundelkhand), route straight to AGM
+    let initialStatus = 'pending_rm';
+    let rmRemarks = '';
+    if (req.user.reportingTo) {
+      const manager = await User.findById(req.user.reportingTo).select('role name');
+      if (manager?.role === 'agm') {
+        initialStatus = 'forwarded_agm';
+        rmRemarks = `Direct under AGM (${manager.name})`;
+      }
+    }
+
     const order = await Order.create({
       orderNumber,
       dealer: dealer._id,
@@ -161,11 +173,15 @@ router.post('/orders', async (req, res) => {
       totalAmount,
       notes: notes || '',
       deliveryAddress: deliveryAddress || dealer.address || '',
-      status: 'pending_rm',
+      status: initialStatus,
+      rmRemarks,
     });
 
     const populated = await Order.findById(order._id).populate(ORDER_POPULATE);
-    res.status(201).json({ message: 'Order submitted to Regional Manager', order: populated });
+    res.status(201).json({
+      message: initialStatus === 'forwarded_agm' ? 'Order submitted directly to AGM' : 'Order submitted to Regional Manager',
+      order: populated,
+    });
   } catch (error) {
     res.status(400).json({ message: error.message });
   }
