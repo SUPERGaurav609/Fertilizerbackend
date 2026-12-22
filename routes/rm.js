@@ -13,14 +13,32 @@ router.use(protect, authorize('rm'));
 router.get('/dashboard', async (req, res) => {
   try {
     // RM sees orders from Sales Persons under this RM + their own direct-distributor orders
-    const mySalesUsers = await User.find({ role: 'sales', reportingTo: req.user._id }).select('_id');
+    const mySalesUsers = await User.find({ role: 'sales', reportingTo: req.user._id })
+      .select('-password')
+      .sort({ name: 1 });
     const mySalesIds = [...mySalesUsers.map((u) => u._id), req.user._id];
 
-    const [orders, products, myDealers] = await Promise.all([
+    const [orders, products, myDealers, dealerCounts] = await Promise.all([
       Order.find({ salesPerson: { $in: mySalesIds } }).populate(ORDER_POPULATE).sort({ createdAt: -1 }),
       Product.find({ isActive: true }).populate('category', 'name').sort({ sku: 1 }),
       Dealer.find({ assignedSalesPerson: req.user._id }).sort({ firmName: 1 }),
+      Dealer.aggregate([
+        { $match: { assignedSalesPerson: { $in: mySalesIds } } },
+        { $group: { _id: '$assignedSalesPerson', count: { $sum: 1 }, totalDues: { $sum: '$pendingDues' } } },
+      ]),
     ]);
+
+    const countMap = new Map(dealerCounts.map((d) => [String(d._id), d]));
+    const salesTeam = mySalesUsers.map((s) => ({
+      _id: s._id,
+      name: s.name,
+      email: s.email,
+      phone: s.phone,
+      region: s.region,
+      designation: s.designation || 'Sales Executive',
+      distributorCount: countMap.get(String(s._id))?.count || 0,
+      pendingDues: countMap.get(String(s._id))?.totalDues || 0,
+    }));
 
     const stats = {
       pendingReview: orders.filter((o) => o.status === 'pending_rm').length,
@@ -29,7 +47,7 @@ router.get('/dashboard', async (req, res) => {
       totalOrders: orders.length,
     };
 
-    res.json({ stats, orders, products, dealers: myDealers });
+    res.json({ stats, orders, products, dealers: myDealers, salesTeam });
   } catch (error) {
     res.status(500).json({ message: error.message });
   }

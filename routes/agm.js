@@ -3,6 +3,7 @@ import { protect, authorize, authorizeOrderEditor } from '../middleware/auth.js'
 import Order from '../models/Order.js';
 import Product from '../models/Product.js';
 import User from '../models/User.js';
+import Dealer from '../models/Dealer.js';
 import { buildOrderItemsAndTotals, ORDER_POPULATE } from '../utils/orderHelpers.js';
 
 const router = express.Router();
@@ -12,19 +13,70 @@ router.get('/dashboard', async (req, res) => {
   try {
     // AGM sees: (1) Orders from Sales Persons under RMs reporting to this AGM,
     // (2) Orders placed by RMs themselves, and (3) Direct-report Sales Persons (Ayodhya & Bundelkhand)
-    const directReports = await User.find({ reportingTo: req.user._id }).select('_id role');
-    const myRmIds = directReports.filter((u) => u.role === 'rm').map((r) => r._id);
+    const directReports = await User.find({ reportingTo: req.user._id })
+      .select('-password')
+      .sort({ region: 1, name: 1 });
+    const myRms = directReports.filter((u) => u.role === 'rm');
+    const myRmIds = myRms.map((r) => r._id);
     const directIds = directReports.map((u) => u._id);
 
-    const teamUnderRms = await User.find({ role: 'sales', reportingTo: { $in: myRmIds } }).select('_id');
+    const teamUnderRms = await User.find({ role: 'sales', reportingTo: { $in: myRmIds } })
+      .select('-password')
+      .populate('reportingTo', 'name role region')
+      .sort({ region: 1, name: 1 });
+
     const allVisibleUserIds = [...directIds, ...teamUnderRms.map((s) => s._id)];
 
-    const [orders, products] = await Promise.all([
+    const [orders, products, dealerCounts] = await Promise.all([
       Order.find({ status: { $ne: 'pending_rm' }, salesPerson: { $in: allVisibleUserIds } })
         .populate(ORDER_POPULATE)
         .sort({ createdAt: -1 }),
       Product.find({ isActive: true }).populate('category', 'name').sort({ sku: 1 }),
+      Dealer.aggregate([
+        { $match: { assignedSalesPerson: { $in: allVisibleUserIds } } },
+        { $group: { _id: '$assignedSalesPerson', count: { $sum: 1 }, totalDues: { $sum: '$pendingDues' } } },
+      ]),
     ]);
+
+    const countMap = new Map(dealerCounts.map((d) => [String(d._id), d]));
+
+    const directSales = directReports
+      .filter((u) => u.role === 'sales')
+      .map((s) => ({
+        _id: s._id,
+        name: s.name,
+        email: s.email,
+        phone: s.phone,
+        region: s.region,
+        designation: s.designation || 'Sales Executive',
+        managerName: `${req.user.name} (AGM - Direct)`,
+        managerRole: 'AGM',
+        distributorCount: countMap.get(String(s._id))?.count || 0,
+        pendingDues: countMap.get(String(s._id))?.totalDues || 0,
+      }));
+
+    const rmSales = teamUnderRms.map((s) => ({
+      _id: s._id,
+      name: s.name,
+      email: s.email,
+      phone: s.phone,
+      region: s.region,
+      designation: s.designation || 'Sales Executive',
+      managerName: s.reportingTo?.name || 'RM',
+      managerRole: 'RM',
+      distributorCount: countMap.get(String(s._id))?.count || 0,
+      pendingDues: countMap.get(String(s._id))?.totalDues || 0,
+    }));
+
+    const rmsSummary = myRms.map((r) => ({
+      _id: r._id,
+      name: r.name,
+      email: r.email,
+      region: r.region,
+      designation: r.designation || 'Regional Manager',
+      teamCount: teamUnderRms.filter((s) => String(s.reportingTo?._id) === String(r._id)).length,
+      ownDistributorCount: countMap.get(String(r._id))?.count || 0,
+    }));
 
     const stats = {
       awaitingAgm: orders.filter((o) => o.status === 'forwarded_agm').length,
@@ -33,7 +85,7 @@ router.get('/dashboard', async (req, res) => {
       totalVisible: orders.length,
     };
 
-    res.json({ stats, orders, products });
+    res.json({ stats, orders, products, rms: rmsSummary, salesTeam: [...directSales, ...rmSales] });
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
