@@ -5,6 +5,8 @@ import Product from '../models/Product.js';
 import CollectionPlan from '../models/CollectionPlan.js';
 import User from '../models/User.js';
 import Dealer from '../models/Dealer.js';
+import Attendance from '../models/Attendance.js';
+import Leave from '../models/Leave.js';
 import { buildOrderItemsAndTotals, ORDER_POPULATE } from '../utils/orderHelpers.js';
 
 const router = express.Router();
@@ -211,6 +213,143 @@ router.post('/collection-plans/:id/verify', async (req, res) => {
       .populate('dealer', 'firmName name region pendingDues')
       .populate('verifiedBy', 'name role');
     res.json({ message: 'Collection plan verified & updated', plan: populated });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+});
+
+// RM's own Collection Plans (reported to AGM)
+router.get('/my-collection-plans', async (req, res) => {
+  try {
+    const plans = await CollectionPlan.find({ salesPerson: req.user._id })
+      .populate('dealer', 'firmName name region pendingDues')
+      .populate('verifiedBy', 'name role')
+      .sort({ planDate: -1, createdAt: -1 });
+    res.json({ plans });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+});
+
+router.post('/my-collection-plans', async (req, res) => {
+  try {
+    const { planDate, dealerId, plannedAmount, expectedMode, salesRemarks } = req.body;
+    if (!dealerId || !plannedAmount || Number(plannedAmount) <= 0) {
+      return res.status(400).json({ message: 'Dealer and valid planned collection amount are required' });
+    }
+    const plan = await CollectionPlan.create({
+      planDate: planDate || new Date().toISOString().split('T')[0],
+      salesPerson: req.user._id,
+      dealer: dealerId,
+      plannedAmount: Number(plannedAmount),
+      expectedMode: expectedMode || 'NEFT/RTGS',
+      salesRemarks: salesRemarks || '',
+    });
+    const populated = await CollectionPlan.findById(plan._id)
+      .populate('dealer', 'firmName name region pendingDues');
+    res.status(201).json({ message: 'RM collection plan submitted to AGM', plan: populated });
+  } catch (error) {
+    res.status(400).json({ message: error.message });
+  }
+});
+
+// RM's own Attendance (reported to AGM)
+router.get('/my-attendance', async (req, res) => {
+  try {
+    const records = await Attendance.find({ user: req.user._id }).sort({ date: -1 }).limit(30);
+    res.json({ records });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+});
+
+router.post('/my-attendance', async (req, res) => {
+  try {
+    const today = new Date().toISOString().split('T')[0];
+    const { location, notes, status } = req.body;
+    let record = await Attendance.findOne({ user: req.user._id, date: today });
+    if (record) {
+      record.checkOutTime = new Date();
+      if (notes) record.notes = notes;
+      await record.save();
+      return res.json({ message: 'RM Punch-Out marked', record });
+    }
+    record = await Attendance.create({
+      user: req.user._id,
+      date: today,
+      location: location || req.user.region || 'Region HQ',
+      notes: notes || '',
+      status: status || 'Present',
+    });
+    res.status(201).json({ message: 'RM Punch-In marked (visible to AGM)', record });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+});
+
+// Sales Team Attendance (visible & modifiable by RM)
+router.get('/team-attendance', async (req, res) => {
+  try {
+    const mySalesUsers = await User.find({ role: 'sales', reportingTo: req.user._id }).select('_id');
+    const ids = mySalesUsers.map((u) => u._id);
+    const records = await Attendance.find({ user: { $in: ids } })
+      .populate('user', 'name email region designation')
+      .sort({ date: -1 })
+      .limit(100);
+    res.json({ records });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+});
+
+router.put('/team-attendance/:id', async (req, res) => {
+  try {
+    const { status, notes, location } = req.body;
+    const record = await Attendance.findById(req.params.id);
+    if (!record) return res.status(404).json({ message: 'Attendance record not found' });
+    if (status) record.status = status;
+    if (notes !== undefined) record.notes = notes;
+    if (location !== undefined) record.location = location;
+    await record.save();
+    const populated = await Attendance.findById(record._id).populate('user', 'name email region designation');
+    res.json({ message: 'Team attendance updated by RM', record: populated });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+});
+
+// Sales Team Leaves (visible & approvable by RM)
+router.get('/team-leaves', async (req, res) => {
+  try {
+    const mySalesUsers = await User.find({ role: 'sales', reportingTo: req.user._id }).select('_id');
+    const ids = mySalesUsers.map((u) => u._id);
+    const leaves = await Leave.find({ user: { $in: ids } })
+      .populate('user', 'name email region designation')
+      .populate('reviewedBy', 'name role')
+      .sort({ createdAt: -1 });
+    res.json({ leaves });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+});
+
+router.post('/team-leaves/:id/review', async (req, res) => {
+  try {
+    const { status, remarks } = req.body;
+    if (!['Approved', 'Rejected'].includes(status)) {
+      return res.status(400).json({ message: 'Invalid status' });
+    }
+    const leave = await Leave.findById(req.params.id);
+    if (!leave) return res.status(404).json({ message: 'Leave not found' });
+    leave.status = status;
+    leave.reviewedBy = req.user._id;
+    leave.reviewRemarks = remarks || `${status} by RM (${req.user.name})`;
+    leave.reviewedAt = new Date();
+    await leave.save();
+    const populated = await Leave.findById(leave._id)
+      .populate('user', 'name email region designation')
+      .populate('reviewedBy', 'name role');
+    res.json({ message: `Leave ${status.toLowerCase()} by RM`, leave: populated });
   } catch (error) {
     res.status(500).json({ message: error.message });
   }

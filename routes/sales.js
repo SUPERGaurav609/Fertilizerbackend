@@ -117,29 +117,6 @@ router.post('/attendance', async (req, res) => {
   }
 });
 
-// Add new Party / Dealer by Sales Executive
-router.post('/dealers', async (req, res) => {
-  try {
-    const { name, firmName, phone, gstNumber, address, region } = req.body;
-    if (!name || !firmName || !phone) {
-      return res.status(400).json({ message: 'Owner name, firm name, and phone are required' });
-    }
-    const dealer = await Dealer.create({
-      name: name.trim(),
-      firmName: firmName.trim(),
-      phone: phone.trim(),
-      gstNumber: gstNumber || '',
-      address: address || '',
-      region: region || req.user.region || 'Central Zone',
-      assignedSalesPerson: req.user._id,
-      pendingDues: 0,
-    });
-    res.status(201).json({ message: 'Party / Dealer added successfully', dealer });
-  } catch (error) {
-    res.status(400).json({ message: error.message });
-  }
-});
-
 // Add Today Order
 router.post('/orders', async (req, res) => {
   try {

@@ -6,6 +6,7 @@ import Product from '../models/Product.js';
 import Dealer from '../models/Dealer.js';
 import Order from '../models/Order.js';
 import Attendance from '../models/Attendance.js';
+import CollectionPlan from '../models/CollectionPlan.js';
 import { ORDER_POPULATE } from '../utils/orderHelpers.js';
 
 const router = express.Router();
@@ -14,13 +15,18 @@ router.use(protect, authorize('admin'));
 // Central Oversight Dashboard
 router.get('/dashboard', async (req, res) => {
   try {
-    const [users, categories, products, dealers, orders, attendance] = await Promise.all([
+    const [users, categories, products, dealers, orders, attendance, collectionPlans] = await Promise.all([
       User.find().select('-password').populate('reportingTo', 'name role').sort({ createdAt: -1 }),
       ProductCategory.find().sort({ name: 1 }),
       Product.find().populate('category', 'name').sort({ sku: 1 }),
       Dealer.find().populate('assignedSalesPerson', 'name email region').sort({ firmName: 1 }),
       Order.find().populate(ORDER_POPULATE).sort({ createdAt: -1 }),
-      Attendance.find().populate('user', 'name role region').sort({ date: -1 }).limit(50),
+      Attendance.find().populate('user', 'name role region').sort({ date: -1 }).limit(100),
+      CollectionPlan.find()
+        .populate('salesPerson', 'name email role region')
+        .populate('dealer', 'firmName name region')
+        .populate('verifiedBy', 'name role')
+        .sort({ planDate: -1, createdAt: -1 }),
     ]);
 
     const stats = {
@@ -36,7 +42,7 @@ router.get('/dashboard', async (req, res) => {
       rejectedOrders: orders.filter((o) => o.status === 'rejected').length,
     };
 
-    res.json({ stats, users, categories, products, dealers, orders, attendance });
+    res.json({ stats, users, categories, products, dealers, orders, attendance, collectionPlans });
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
@@ -85,6 +91,18 @@ router.put('/users/:id', async (req, res) => {
     res.json({ message: 'User updated', user: safeUser });
   } catch (error) {
     res.status(400).json({ message: error.message });
+  }
+});
+
+router.delete('/users/:id', async (req, res) => {
+  try {
+    if (String(req.params.id) === String(req.user._id)) {
+      return res.status(400).json({ message: 'Cannot delete your own Admin account' });
+    }
+    await User.findByIdAndDelete(req.params.id);
+    res.json({ message: 'Employee removed successfully' });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
   }
 });
 
@@ -154,6 +172,15 @@ router.put('/dealers/:id', async (req, res) => {
     res.json({ message: 'Dealer updated', dealer });
   } catch (error) {
     res.status(400).json({ message: error.message });
+  }
+});
+
+router.delete('/dealers/:id', async (req, res) => {
+  try {
+    await Dealer.findByIdAndDelete(req.params.id);
+    res.json({ message: 'Distributor deleted successfully' });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
   }
 });
 

@@ -44,7 +44,7 @@ async function seed() {
       },
       {
         name: 'Anil Sharma',
-        email: 'agm@fertilizer.com',
+        email: 'agm@pknavratanaagritech.com',
         phone: '9876543212',
         password: 'AgriFlow@2026',
         role: 'agm',
@@ -53,7 +53,7 @@ async function seed() {
       },
       {
         name: 'Priya Gupta',
-        email: 'accountant@fertilizer.com',
+        email: 'accountant@pknavratanaagritech.com',
         phone: '9876543213',
         password: 'AgriFlow@2026',
         role: 'accountant',
@@ -62,7 +62,7 @@ async function seed() {
       },
       {
         name: 'Manoj Tiwari',
-        email: 'factory@fertilizer.com',
+        email: 'factory@pknavratanaagritech.com',
         phone: '9876543214',
         password: 'AgriFlow@2026',
         role: 'factory',
@@ -70,12 +70,13 @@ async function seed() {
         employeeCode: 'FAC-501',
       },
       {
-        name: 'AgriFlow Admin',
-        email: 'admin@fertilizer.com',
+        name: 'Pankaj Kumar',
+        email: 'admin@pknavratanaagritech.com',
         phone: '9876543215',
         password: 'AgriFlow@2026',
         role: 'admin',
-        region: 'Corporate HQ',
+        designation: 'MD - Head Office',
+        region: 'Head Office',
         employeeCode: 'ADM-001',
       },
     ];

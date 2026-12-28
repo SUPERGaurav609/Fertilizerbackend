@@ -4,6 +4,9 @@ import Order from '../models/Order.js';
 import Product from '../models/Product.js';
 import User from '../models/User.js';
 import Dealer from '../models/Dealer.js';
+import Attendance from '../models/Attendance.js';
+import Leave from '../models/Leave.js';
+import CollectionPlan from '../models/CollectionPlan.js';
 import { buildOrderItemsAndTotals, ORDER_POPULATE } from '../utils/orderHelpers.js';
 
 const router = express.Router();
@@ -27,8 +30,8 @@ router.get('/dashboard', async (req, res) => {
 
     const allVisibleUserIds = [...directIds, ...teamUnderRms.map((s) => s._id)];
 
-    const [orders, products, dealerCounts] = await Promise.all([
-      Order.find({ status: { $ne: 'pending_rm' }, salesPerson: { $in: allVisibleUserIds } })
+    const [orders, products, dealerCounts, myDealers] = await Promise.all([
+      Order.find({ status: { $ne: 'pending_rm' }, salesPerson: { $in: [...allVisibleUserIds, req.user._id] } })
         .populate(ORDER_POPULATE)
         .sort({ createdAt: -1 }),
       Product.find({ isActive: true }).populate('category', 'name').sort({ sku: 1 }),
@@ -36,6 +39,7 @@ router.get('/dashboard', async (req, res) => {
         { $match: { assignedSalesPerson: { $in: allVisibleUserIds } } },
         { $group: { _id: '$assignedSalesPerson', count: { $sum: 1 }, totalDues: { $sum: '$pendingDues' } } },
       ]),
+      Dealer.find({ assignedSalesPerson: req.user._id }).sort({ firmName: 1 }),
     ]);
 
     const countMap = new Map(dealerCounts.map((d) => [String(d._id), d]));
@@ -85,7 +89,125 @@ router.get('/dashboard', async (req, res) => {
       totalVisible: orders.length,
     };
 
-    res.json({ stats, orders, products, rms: rmsSummary, salesTeam: [...directSales, ...rmSales] });
+    res.json({ stats, orders, products, dealers: myDealers, rms: rmsSummary, salesTeam: [...directSales, ...rmSales] });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+});
+
+// AGM punches order for own distributors with self-approval (straight to Accountant)
+router.post('/orders', async (req, res) => {
+  try {
+    const { dealerId, items: rawItems, notes, deliveryAddress } = req.body;
+    const dealer = await Dealer.findById(dealerId);
+    if (!dealer) return res.status(404).json({ message: 'Dealer/Party not found' });
+
+    const { items, subtotal, gstAmount, totalAmount } = await buildOrderItemsAndTotals(rawItems);
+    const count = await Order.countDocuments();
+    const orderNumber = `ORD-${new Date().getFullYear()}-${String(count + 1001).padStart(4, '0')}`;
+
+    const order = await Order.create({
+      orderNumber,
+      dealer: dealer._id,
+      salesPerson: req.user._id,
+      region: dealer.region || req.user.region,
+      items,
+      subtotal,
+      gstAmount,
+      totalAmount,
+      notes: notes || '',
+      deliveryAddress: deliveryAddress || dealer.address || '',
+      status: 'pending_accountant',
+      agmReviewedBy: req.user._id,
+      agmReviewedAt: new Date(),
+      agmRemarks: `Self-approved by AGM (${req.user.name})`,
+    });
+
+    const populated = await Order.findById(order._id).populate(ORDER_POPULATE);
+    res.status(201).json({ message: 'Order self-approved by AGM & sent to Accountant', order: populated });
+  } catch (error) {
+    res.status(400).json({ message: error.message });
+  }
+});
+
+// AGM views & modifies RM / Direct Team Attendance
+router.get('/team-attendance', async (req, res) => {
+  try {
+    const directReports = await User.find({ reportingTo: req.user._id }).select('_id');
+    const ids = directReports.map((u) => u._id);
+    const records = await Attendance.find({ user: { $in: ids } })
+      .populate('user', 'name email role region designation')
+      .sort({ date: -1 })
+      .limit(100);
+    res.json({ records });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+});
+
+router.put('/team-attendance/:id', async (req, res) => {
+  try {
+    const { status, notes } = req.body;
+    const record = await Attendance.findById(req.params.id);
+    if (!record) return res.status(404).json({ message: 'Attendance record not found' });
+    if (status) record.status = status;
+    if (notes !== undefined) record.notes = notes;
+    await record.save();
+    const populated = await Attendance.findById(record._id).populate('user', 'name email role region designation');
+    res.json({ message: 'Attendance updated by AGM', record: populated });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+});
+
+// AGM views & approves/rejects RM / Direct Team Leaves
+router.get('/team-leaves', async (req, res) => {
+  try {
+    const directReports = await User.find({ reportingTo: req.user._id }).select('_id');
+    const ids = directReports.map((u) => u._id);
+    const leaves = await Leave.find({ user: { $in: ids } })
+      .populate('user', 'name email role region designation')
+      .populate('reviewedBy', 'name role')
+      .sort({ createdAt: -1 });
+    res.json({ leaves });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+});
+
+router.post('/team-leaves/:id/review', async (req, res) => {
+  try {
+    const { status, remarks } = req.body;
+    if (!['Approved', 'Rejected'].includes(status)) {
+      return res.status(400).json({ message: 'Invalid status' });
+    }
+    const leave = await Leave.findById(req.params.id);
+    if (!leave) return res.status(404).json({ message: 'Leave not found' });
+    leave.status = status;
+    leave.reviewedBy = req.user._id;
+    leave.reviewRemarks = remarks || `${status} by AGM (${req.user.name})`;
+    leave.reviewedAt = new Date();
+    await leave.save();
+    const populated = await Leave.findById(leave._id)
+      .populate('user', 'name email role region designation')
+      .populate('reviewedBy', 'name role');
+    res.json({ message: `Leave ${status.toLowerCase()} by AGM`, leave: populated });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+});
+
+// AGM views & verifies RM Collection Plans
+router.get('/collection-plans', async (req, res) => {
+  try {
+    const directReports = await User.find({ reportingTo: req.user._id }).select('_id');
+    const ids = directReports.map((u) => u._id);
+    const plans = await CollectionPlan.find({ salesPerson: { $in: ids } })
+      .populate('salesPerson', 'name email role region')
+      .populate('dealer', 'firmName name region')
+      .populate('verifiedBy', 'name role')
+      .sort({ planDate: -1, createdAt: -1 });
+    res.json({ plans });
   } catch (error) {
     res.status(500).json({ message: error.message });
   }

@@ -136,4 +136,50 @@ router.post('/dealers/:id/payment', async (req, res) => {
   }
 });
 
+// Define / Update Distributor Credit Limit (Account Team only)
+router.put('/dealers/:id/credit-limit', async (req, res) => {
+  try {
+    const limit = Number(req.body.creditLimit);
+    if (isNaN(limit) || limit < 0) {
+      return res.status(400).json({ message: 'Valid credit limit is required' });
+    }
+    const dealer = await Dealer.findByIdAndUpdate(
+      req.params.id,
+      { creditLimit: limit },
+      { new: true }
+    );
+    if (!dealer) return res.status(404).json({ message: 'Dealer not found' });
+    res.json({ message: `Credit limit updated to ₹${limit.toLocaleString('en-IN')}`, dealer });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+});
+
+// Stop / Hold any order for credit or compliance issues
+router.post('/orders/:id/stop-order', async (req, res) => {
+  try {
+    const { reason } = req.body;
+    if (!reason || !reason.trim()) {
+      return res.status(400).json({ message: 'Reason for stopping order is required' });
+    }
+    const order = await Order.findById(req.params.id).populate('dealer');
+    if (!order) return res.status(404).json({ message: 'Order not found' });
+
+    order.status = 'dues_hold';
+    order.duesPrompt = {
+      flagged: true,
+      pendingAmountAtCheck: order.dealer?.pendingDues || 0,
+      message: `STOPPED BY ACCOUNTS: ${reason.trim()}`,
+      raisedBy: req.user._id,
+      raisedAt: new Date(),
+    };
+    await order.save();
+
+    const populated = await Order.findById(order._id).populate(ORDER_POPULATE);
+    res.json({ message: 'Order stopped / placed on hold by Accounts', order: populated });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+});
+
 export default router;
