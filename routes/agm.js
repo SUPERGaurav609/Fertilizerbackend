@@ -30,7 +30,7 @@ router.get('/dashboard', async (req, res) => {
 
     const allVisibleUserIds = [...directIds, ...teamUnderRms.map((s) => s._id)];
 
-    const [orders, products, dealerCounts, myDealers] = await Promise.all([
+    const [orders, products, dealerCounts, myDealers, allDealers] = await Promise.all([
       Order.find({ status: { $ne: 'pending_rm' }, salesPerson: { $in: [...allVisibleUserIds, req.user._id] } })
         .populate(ORDER_POPULATE)
         .sort({ createdAt: -1 }),
@@ -40,6 +40,9 @@ router.get('/dashboard', async (req, res) => {
         { $group: { _id: '$assignedSalesPerson', count: { $sum: 1 }, totalDues: { $sum: '$pendingDues' } } },
       ]),
       Dealer.find({ assignedSalesPerson: req.user._id }).sort({ firmName: 1 }),
+      Dealer.find({ assignedSalesPerson: { $in: [...allVisibleUserIds, req.user._id] } })
+        .populate('assignedSalesPerson', 'name email region')
+        .sort({ firmName: 1 }),
     ]);
 
     const countMap = new Map(dealerCounts.map((d) => [String(d._id), d]));
@@ -89,7 +92,7 @@ router.get('/dashboard', async (req, res) => {
       totalVisible: orders.length,
     };
 
-    res.json({ stats, orders, products, dealers: myDealers, rms: rmsSummary, salesTeam: [...directSales, ...rmSales] });
+    res.json({ stats, orders, products, dealers: myDealers, allDealers, rms: rmsSummary, salesTeam: [...directSales, ...rmSales] });
   } catch (error) {
     res.status(500).json({ message: error.message });
   }

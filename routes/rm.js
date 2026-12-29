@@ -20,10 +20,11 @@ router.get('/dashboard', async (req, res) => {
       .sort({ name: 1 });
     const mySalesIds = [...mySalesUsers.map((u) => u._id), req.user._id];
 
-    const [orders, products, myDealers, dealerCounts] = await Promise.all([
+    const [orders, products, myDealers, teamDealers, dealerCounts] = await Promise.all([
       Order.find({ salesPerson: { $in: mySalesIds } }).populate(ORDER_POPULATE).sort({ createdAt: -1 }),
       Product.find({ isActive: true }).populate('category', 'name').sort({ sku: 1 }),
       Dealer.find({ assignedSalesPerson: req.user._id }).sort({ firmName: 1 }),
+      Dealer.find({ assignedSalesPerson: { $in: mySalesIds } }).populate('assignedSalesPerson', 'name email').sort({ firmName: 1 }),
       Dealer.aggregate([
         { $match: { assignedSalesPerson: { $in: mySalesIds } } },
         { $group: { _id: '$assignedSalesPerson', count: { $sum: 1 }, totalDues: { $sum: '$pendingDues' } } },
@@ -49,7 +50,7 @@ router.get('/dashboard', async (req, res) => {
       totalOrders: orders.length,
     };
 
-    res.json({ stats, orders, products, dealers: myDealers, salesTeam });
+    res.json({ stats, orders, products, dealers: myDealers, teamDealers, salesTeam });
   } catch (error) {
     res.status(500).json({ message: error.message });
   }

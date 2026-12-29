@@ -61,7 +61,7 @@ async function seed() {
         employeeCode: 'ACC-401',
       },
       {
-        name: 'Manoj Tiwari',
+        name: 'Kamlesh Kumar',
         email: 'factory@pknavratanaagritech.com',
         phone: '9876543214',
         password: 'AgriFlow@2026',

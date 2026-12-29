@@ -74,17 +74,20 @@ router.post('/users', async (req, res) => {
 
 router.put('/users/:id', async (req, res) => {
   try {
-    const { name, phone, role, region, employeeCode, isActive, reportingTo } = req.body;
+    const { name, email, phone, role, designation, region, employeeCode, isActive, reportingTo, password } = req.body;
     const user = await User.findById(req.params.id);
     if (!user) return res.status(404).json({ message: 'User not found' });
 
     if (name !== undefined) user.name = name;
+    if (email !== undefined) user.email = email.toLowerCase().trim();
     if (phone !== undefined) user.phone = phone;
     if (role !== undefined) user.role = role;
+    if (designation !== undefined) user.designation = designation;
     if (region !== undefined) user.region = region;
     if (employeeCode !== undefined) user.employeeCode = employeeCode;
     if (reportingTo !== undefined) user.reportingTo = reportingTo || null;
     if (isActive !== undefined) user.isActive = isActive;
+    if (password && password.trim().length >= 6) user.password = password.trim();
 
     await user.save();
     const safeUser = await User.findById(user._id).select('-password').populate('reportingTo', 'name role');
@@ -111,6 +114,19 @@ router.post('/categories', async (req, res) => {
   try {
     const category = await ProductCategory.create(req.body);
     res.status(201).json({ message: 'Category created', category });
+  } catch (error) {
+    res.status(400).json({ message: error.message });
+  }
+});
+
+router.put('/categories/:id', async (req, res) => {
+  try {
+    const category = await ProductCategory.findByIdAndUpdate(req.params.id, req.body, {
+      new: true,
+      runValidators: true,
+    });
+    if (!category) return res.status(404).json({ message: 'Category not found' });
+    res.json({ message: 'Category updated', category });
   } catch (error) {
     res.status(400).json({ message: error.message });
   }
@@ -164,7 +180,9 @@ router.post('/dealers', async (req, res) => {
 
 router.put('/dealers/:id', async (req, res) => {
   try {
-    const dealer = await Dealer.findByIdAndUpdate(req.params.id, req.body, {
+    const payload = { ...req.body };
+    if (payload.assignedSalesPerson === '') payload.assignedSalesPerson = null;
+    const dealer = await Dealer.findByIdAndUpdate(req.params.id, payload, {
       new: true,
       runValidators: true,
     }).populate('assignedSalesPerson', 'name email region');
