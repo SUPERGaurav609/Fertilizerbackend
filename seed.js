@@ -44,7 +44,7 @@ async function seed() {
       },
       {
         name: 'Anil Sharma',
-        email: 'agm@pknavratanaagritech.com',
+        email: 'agm@pknavratana.com',
         phone: '9876543212',
         password: 'AgriFlow@2026',
         role: 'agm',
@@ -53,7 +53,7 @@ async function seed() {
       },
       {
         name: 'Priya Gupta',
-        email: 'accountant@pknavratanaagritech.com',
+        email: 'accountant@pknavratana.com',
         phone: '9876543213',
         password: 'AgriFlow@2026',
         role: 'accountant',
@@ -62,7 +62,7 @@ async function seed() {
       },
       {
         name: 'Kamlesh Kumar',
-        email: 'factory@pknavratanaagritech.com',
+        email: 'factory@pknavratana.com',
         phone: '9876543214',
         password: 'AgriFlow@2026',
         role: 'factory',
@@ -71,7 +71,7 @@ async function seed() {
       },
       {
         name: 'Pankaj Kumar',
-        email: 'admin@pknavratanaagritech.com',
+        email: 'admin@pknavratana.com',
         phone: '9876543215',
         password: 'AgriFlow@2026',
         role: 'admin',
