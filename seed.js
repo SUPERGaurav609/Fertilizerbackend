@@ -52,7 +52,7 @@ async function seed() {
         employeeCode: 'AGM-301',
       },
       {
-        name: 'Priya Gupta',
+        name: 'Accounts',
         email: 'accountant@pknavratana.com',
         phone: '9876543213',
         password: 'AgriFlow@2026',
